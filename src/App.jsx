@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Download,
   Filter,
+  Headphones,
   MapPinned,
   Moon,
   Route,
@@ -36,6 +37,7 @@ import {
 const energyClasses = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
 const brandList = [...new Set(machines.map((machine) => machine.brand))]
 const fallbackImage = 'https://images.unsplash.com/photo-1626806787461-102c1bfaaea1?auto=format&fit=crop&w=900&q=80'
+const audioAdviceUrl = `${import.meta.env.BASE_URL}audio/conseils-melissa-voix-maxime.mp3`
 const markerIcon = L.divIcon({
   className: 'store-marker',
   html: '<span></span>',
@@ -90,6 +92,9 @@ function ProductCard({ machine, selected, onToggle, score, kwhPrice }) {
           <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">{machine.brand}</p>
           <h3 className="text-lg font-semibold leading-snug text-zinc-950 dark:text-white sm:text-xl">{machine.model}</h3>
           <p className="mt-1.5 text-sm leading-6 text-zinc-600 dark:text-zinc-300 sm:mt-2">{machine.notes}</p>
+          <p className="mt-2 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium leading-5 text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
+            {machine.availability}
+          </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Metric label="Prix moyen" value={formatCurrency(machine.price)} />
@@ -262,6 +267,25 @@ function App() {
                   <p className="mt-1 text-sm leading-5 text-zinc-600 dark:text-zinc-300">{text}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 pt-4">
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 shadow-sm dark:border-emerald-500/20 dark:bg-emerald-500/10 sm:p-5">
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white"><Headphones size={20} /></span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xl font-semibold leading-tight text-emerald-950 dark:text-emerald-50">
+                  Message audio de Maxime pour Mélissa
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-emerald-900/80 dark:text-emerald-100/80">
+                  Audio synthétique généré avec VoxCPM2 à partir d’une référence vocale de Maxime. Il résume les meilleurs réflexes : ne pas regarder seulement le prix, comparer le coût annuel, privilégier la fiabilité et vérifier le SAV autour du Havre.
+                </p>
+                <audio className="mt-3 w-full" controls preload="metadata" src={audioAdviceUrl}>
+                  Votre navigateur ne supporte pas le lecteur audio.
+                </audio>
+              </div>
             </div>
           </div>
         </section>

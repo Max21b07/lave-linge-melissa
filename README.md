@@ -15,6 +15,7 @@ Application web mobile-first pour comparer des machines à laver à chargement p
 - Assistant de décision et score “meilleur choix pour Mélissa”
 - Mode clair/sombre et export PDF du comparatif
 - Sources d’achat locales autour du Havre et en ligne
+- Lecteur audio avec conseils synthétiques générés via VoxCPM2
 
 ## Lancement local
 
@@ -33,7 +34,7 @@ Déploiement GitHub Pages : le workflow `.github/workflows/pages.yml` publie aut
 
 ## Données
 
-Les données produits, marques, sources et magasins sont locales dans `src/data.js`. Les scores de fiabilité sont une modélisation simplifiée destinée à l’aide à la décision, pas une certification constructeur.
+Les données produits, marques, sources et magasins sont locales dans `src/data.js`. La base inclut des modèles repérés en magasin autour du Havre, en retrait/livraison selon stock, et des offres internet only. Les scores de fiabilité sont une modélisation simplifiée destinée à l’aide à la décision, pas une certification constructeur.
 
 Les magasins proches du Havre incluent des liens vers les sites officiels ou pages de recherche officielles des enseignes quand disponibles.
 
