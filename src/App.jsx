@@ -49,6 +49,67 @@ function formatCurrency(value) {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(value)
 }
 
+function getHumanVerdict(machine, score) {
+  if (machine.price <= 330 && machine.reliability < 70) {
+    return {
+      label: 'À prendre seulement si le budget est serré',
+      tone: 'amber',
+      reason: 'Le prix est très bas, mais il faut accepter plus d’incertitude sur la durée.'
+    }
+  }
+  if (machine.energyClass === 'E' || machine.reliability < 68) {
+    return {
+      label: 'Pas prioritaire',
+      tone: 'rose',
+      reason: 'Elle peut coûter moins cher au départ, mais le compromis fiabilité/énergie est moins bon.'
+    }
+  }
+  if (score >= 82 && machine.reliability >= 80) {
+    return {
+      label: 'Je recommande',
+      tone: 'emerald',
+      reason: 'Bon équilibre entre prix, coût annuel, fiabilité et durée de vie.'
+    }
+  }
+  if (machine.capacity >= 7 && energyClasses.indexOf(machine.energyClass) <= 1) {
+    return {
+      label: 'Bon choix si tu veux 7 kg',
+      tone: 'sky',
+      reason: 'Capacité confortable sans trop sacrifier la consommation.'
+    }
+  }
+  return {
+    label: 'Pourquoi pas',
+    tone: 'zinc',
+    reason: 'À comparer surtout avec le prix du jour, la livraison et le SAV.'
+  }
+}
+
+function verdictClasses(tone) {
+  const classes = {
+    emerald: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-100',
+    amber: 'bg-amber-100 text-amber-950 dark:bg-amber-500/15 dark:text-amber-100',
+    rose: 'bg-rose-100 text-rose-950 dark:bg-rose-500/15 dark:text-rose-100',
+    sky: 'bg-sky-100 text-sky-950 dark:bg-sky-500/15 dark:text-sky-100',
+    zinc: 'bg-zinc-100 text-zinc-800 dark:bg-white/10 dark:text-zinc-100'
+  }
+  return classes[tone] ?? classes.zinc
+}
+
+function sourceAdvice(availability) {
+  const text = availability.toLowerCase()
+  if (text.includes('marketplace') || text.includes('vendeur') || text.includes('revendeurs')) {
+    return 'Vérifie qui vend vraiment la machine : enseigne directe ou vendeur partenaire.'
+  }
+  if (text.includes('internet') || text.includes('ligne')) {
+    return 'Avant de commander, vérifie livraison, installation et reprise de l’ancienne machine.'
+  }
+  if (text.includes('stock') || text.includes('magasin') || text.includes('havre')) {
+    return 'Avant de te déplacer, vérifie le stock ou appelle le magasin.'
+  }
+  return 'Vérifie le prix du jour, le délai de livraison et les conditions de retour.'
+}
+
 function Metric({ label, value, muted }) {
   return (
     <div className="min-w-0 rounded-lg border border-zinc-200/80 bg-white/70 p-2.5 dark:border-white/10 dark:bg-white/5 sm:p-3">
@@ -60,6 +121,7 @@ function Metric({ label, value, muted }) {
 
 function ProductCard({ machine, selected, onToggle, score, kwhPrice }) {
   const yearlyElectricityCost = melissaAnnualKwh(machine) * kwhPrice
+  const verdict = getHumanVerdict(machine, score)
 
   return (
     <motion.article
@@ -84,17 +146,22 @@ function ProductCard({ machine, selected, onToggle, score, kwhPrice }) {
           Top uniquement
         </div>
         <div className="absolute right-3 top-3 rounded-full bg-zinc-950/85 px-3 py-1 text-xs font-semibold text-white">
-          Score Mélissa {score}
+          Note pratique {score}
         </div>
       </div>
       <div className="space-y-3 p-3.5 sm:space-y-4 sm:p-4">
         <div>
           <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">{machine.brand}</p>
           <h3 className="text-lg font-semibold leading-snug text-zinc-950 dark:text-white sm:text-xl">{machine.model}</h3>
+          <div className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${verdictClasses(verdict.tone)}`}>
+            {verdict.label}
+            <span className="mt-1 block text-xs font-medium opacity-80">{verdict.reason}</span>
+          </div>
           <p className="mt-1.5 text-sm leading-6 text-zinc-600 dark:text-zinc-300 sm:mt-2">{machine.notes}</p>
           <p className="mt-2 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium leading-5 text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
             {machine.availability}
           </p>
+          <p className="mt-2 text-xs leading-5 text-zinc-500 dark:text-zinc-400">{sourceAdvice(machine.availability)}</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Metric label="Prix moyen" value={formatCurrency(machine.price)} />
@@ -195,6 +262,27 @@ function App() {
   const breakEven = selected.length === 2 ? breakEvenYears(selected[0], selected[1], kwhPrice) : null
   const repairExpected = selected[0] ? expectedRepairCost(repairRisks, selected[0].reliability, years) : 0
   const warrantyWorth = repairExpected > warrantyPrice
+  const quickPicks = useMemo(() => {
+    const source = filteredMachines.length > 0 ? filteredMachines : scoredMachines
+    const byScore = [...source].sort((a, b) => b.score - a.score)
+    const budgetPick = [...source].filter((machine) => machine.price <= 450).sort((a, b) => b.score - a.score)[0] ?? byScore[0]
+    const reliablePick = [...source].sort((a, b) => b.reliability - a.reliability || a.price - b.price)[0]
+    const localPick = [...source]
+      .filter((machine) => /darty|boulanger|electro|but|havre|montivilliers|gonfreville/i.test(machine.availability))
+      .sort((a, b) => b.score - a.score)[0] ?? byScore[0]
+    const cautionPick = [...source].sort((a, b) => {
+      const aRisk = (100 - a.reliability) + energyClasses.indexOf(a.energyClass) * 6
+      const bRisk = (100 - b.reliability) + energyClasses.indexOf(b.energyClass) * 6
+      return bRisk - aRisk
+    })[0]
+    return [
+      { title: 'Le choix raisonnable', machine: byScore[0], detail: 'Celui que je regarderais en premier.' },
+      { title: 'Petit budget', machine: budgetPick, detail: 'Moins cher sans ignorer totalement la consommation.' },
+      { title: 'Le plus rassurant', machine: reliablePick, detail: 'Priorité à la fiabilité et à la durée de vie.' },
+      { title: 'À regarder avec prudence', machine: cautionPick, detail: 'Pas forcément mauvais, mais vérifie bien prix, garantie et avis.' },
+      { title: 'Le plus simple à acheter près du Havre', machine: localPick, detail: 'Pratique si tu veux un interlocuteur local.' }
+    ]
+  }, [filteredMachines, scoredMachines])
 
   function toggleBrand(brand, setter, current) {
     setter(current.includes(brand) ? current.filter((item) => item !== brand) : [...current, brand])
@@ -251,7 +339,7 @@ function App() {
                   Mélissa, voici le plan pour choisir sans te perdre.
                 </h1>
                 <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-300 sm:text-base">
-                  Le site sert à garder uniquement les lave-linge à chargement par le haut, comparer le coût réel selon ton usage, éviter les fausses économies et identifier où acheter autour du Havre ou en ligne.
+                  Tu n’as pas besoin de tout comprendre. Regarde surtout trois choses : le prix total, la fiabilité, et où tu peux la faire livrer, installer ou réparer si ça se passe mal.
                 </p>
               </div>
             </div>
@@ -260,7 +348,7 @@ function App() {
                 ['1. Filtrer', 'Tu poses tes limites : budget, capacité, énergie et marques à privilégier ou éviter.'],
                 ['2. Comparer', 'Tu vois les modèles compatibles avec prix, fiabilité, durée de vie et coût électrique annuel.'],
                 ['3. Calculer', 'Tu compares deux machines sur plusieurs années avec 3 cycles rapides par semaine.'],
-                ['4. Décider', 'Tu vérifies garantie, magasins, sources et recommandation finale pour acheter plus sereinement.']
+                ['4. Décider', 'Tu vérifies garantie, vendeur, stock, livraison et reprise de l’ancienne machine.']
               ].map(([title, text]) => (
                 <div key={title} className="rounded-lg bg-zinc-100 p-3 dark:bg-white/10">
                   <p className="text-sm font-semibold text-zinc-950 dark:text-white">{title}</p>
@@ -280,7 +368,7 @@ function App() {
                   Message audio de Maxime pour Mélissa
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-emerald-900/80 dark:text-emerald-100/80">
-                  Audio synthétique généré avec VoxCPM2 à partir d’une référence vocale de Maxime. Il résume les meilleurs réflexes : ne pas regarder seulement le prix, comparer le coût annuel, privilégier la fiabilité et vérifier le SAV autour du Havre.
+                  Message vocal préparé pour résumer les meilleurs réflexes : ne pas regarder seulement le prix, comparer le coût annuel, privilégier la fiabilité et vérifier le SAV autour du Havre. Précision : l’audio est synthétique, généré avec VoxCPM2 à partir d’une référence vocale de Maxime.
                 </p>
                 <audio className="mt-3 w-full" controls preload="metadata" src={audioAdviceUrl}>
                   Votre navigateur ne supporte pas le lecteur audio.
@@ -290,13 +378,38 @@ function App() {
           </div>
         </section>
 
+        <section className="mx-auto max-w-6xl px-4 pt-4">
+          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-zinc-900 sm:p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <Check size={21} />
+              <h2 className="text-2xl font-semibold">Je veux juste la réponse</h2>
+            </div>
+            <p className="mb-4 text-sm leading-6 text-zinc-600 dark:text-zinc-300">
+              Si tu veux éviter de comparer pendant une heure, commence par ces choix. Les détails restent en dessous pour vérifier avant achat.
+            </p>
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+              {quickPicks.map((pick) => (
+                <article key={pick.title} className="rounded-lg bg-zinc-100 p-3 dark:bg-white/10">
+                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-500 dark:text-zinc-400">{pick.title}</p>
+                  <p className="mt-2 font-semibold leading-snug text-zinc-950 dark:text-white">{pick.machine?.brand} {pick.machine?.model}</p>
+                  <p className="mt-1 text-sm leading-5 text-zinc-600 dark:text-zinc-300">{pick.detail}</p>
+                  <p className="mt-2 text-sm font-medium">{formatCurrency(pick.machine?.price ?? 0)} · {formatCurrency(melissaAnnualKwh(pick.machine) * kwhPrice)}/an</p>
+                </article>
+              ))}
+            </div>
+            <p className="mt-4 rounded-lg bg-amber-100 p-3 text-sm leading-6 text-amber-950 dark:bg-amber-500/15 dark:text-amber-100">
+              Ne te fais pas piéger par un prix bas : vérifie toujours le coût électrique annuel, la livraison, l’installation, la reprise de l’ancienne machine et qui vend vraiment le produit.
+            </p>
+          </div>
+        </section>
+
         <section className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[1.05fr_0.95fr] md:py-10">
           <div className="flex flex-col justify-center gap-5">
             <div className="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200">
               <Filter size={15} /> Contrainte active : chargement par le haut uniquement
             </div>
             <h2 className="text-4xl font-semibold leading-tight tracking-normal text-zinc-950 dark:text-white md:text-6xl">
-              Trouver vite la machine la plus rationnelle.
+              Trouver vite une machine fiable, sans se faire embrouiller.
             </h2>
             <p className="max-w-xl text-base leading-7 text-zinc-600 dark:text-zinc-300">
               Comparaison du prix réel, de la consommation, de la fiabilité, de l’extension de garantie et des magasins autour du Havre.
@@ -359,7 +472,7 @@ function App() {
               <label className="block">
                 <span className="text-sm font-medium">Tri</span>
                 <select className="mt-2 h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 dark:border-white/10 dark:bg-zinc-950" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
-                  <option value="score">Meilleur score Mélissa</option>
+                  <option value="score">Meilleure note pratique</option>
                   <option value="price">Prix croissant</option>
                   <option value="energy">Consommation</option>
                   <option value="reliability">Fiabilité</option>
@@ -394,7 +507,7 @@ function App() {
               <div>
                 <h2 className="text-2xl font-semibold">Calculateur économique</h2>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  Prix d’achat + électricité avec {MELISSA_WASHES_PER_WEEK} lavages rapides de 30 min par semaine.
+                  Prix d’achat + électricité avec tes {MELISSA_WASHES_PER_WEEK} lavages rapides de 30 min par semaine.
                 </p>
               </div>
               <Calculator size={22} />
@@ -419,8 +532,8 @@ function App() {
               {selected.map((machine) => <Metric key={machine.id} label={`${machine.energyClass} - coût total`} value={formatCurrency(totalCost(machine, years, kwhPrice))} />)}
             </div>
             <p className="mt-4 rounded-lg bg-zinc-100 p-3 text-sm leading-6 dark:bg-white/10">
-              Calcul : kWh/cycle rapide × {MELISSA_WASHES_PER_WEEK} lavages/semaine × {WEEKS_PER_YEAR} semaines × {kwhPrice.toFixed(2)} €/kWh. Classe A vs B : l’économie dépend surtout de l’écart de prix. 10 kWh/an économisés valent environ {formatCurrency(10 * kwhPrice * years)} sur {years} ans.
-              {breakEven === null ? ' Aucun point de rentabilité clair entre les deux machines sélectionnées.' : ` Point de rentabilité estimé : ${breakEven.toFixed(1)} an(s).`}
+              Calcul : électricité utilisée par un lavage rapide × {MELISSA_WASHES_PER_WEEK} lavages/semaine × {WEEKS_PER_YEAR} semaines × {kwhPrice.toFixed(2)} €/kWh. Classe A vs B : l’économie dépend surtout de l’écart de prix. 10 kWh/an économisés valent environ {formatCurrency(10 * kwhPrice * years)} sur {years} ans.
+              {breakEven === null ? ' Aucun point clair où l’une devient rentable par rapport à l’autre.' : ` L’écart devient rentable au bout d’environ ${breakEven.toFixed(1)} an(s).`}
             </p>
           </div>
 
@@ -432,7 +545,7 @@ function App() {
                 {repairRisks.map((risk) => <div key={risk.part} className="flex items-center justify-between rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-white/10"><span>{risk.part}</span><span>{Math.round(risk.probability * 100)}% · {formatCurrency(risk.repairCost)}</span></div>)}
               </div>
               <p className={`mt-4 rounded-lg p-3 text-sm font-medium ${warrantyWorth ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-100' : 'bg-amber-100 text-amber-950 dark:bg-amber-500/15 dark:text-amber-100'}`}>
-                Coût de panne attendu : {formatCurrency(repairExpected)}. Conclusion : extension {warrantyWorth ? 'potentiellement rentable' : 'probablement non rentable'} pour la machine sélectionnée.
+                Si l’extension coûte {formatCurrency(warrantyPrice)} et que le risque moyen estimé est {formatCurrency(repairExpected)}, elle est {warrantyWorth ? 'plutôt intéressante' : 'plutôt à éviter'} pour la machine sélectionnée.
               </p>
             </div>
 
@@ -463,13 +576,13 @@ function App() {
 
         <section className="mx-auto grid max-w-6xl gap-4 px-4 py-6 lg:grid-cols-[0.85fr_1.15fr]">
           <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-zinc-900">
-            <div className="mb-4 flex items-center gap-2"><Sparkles size={21} /><h2 className="text-2xl font-semibold">Comment est calculé le score Mélissa</h2></div>
+            <div className="mb-4 flex items-center gap-2"><Sparkles size={21} /><h2 className="text-2xl font-semibold">Comment est calculée la note pratique</h2></div>
             <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-300">
-              Le score sert à classer rapidement les modèles top selon le besoin probable de Mélissa. Il combine cinq critères pondérés : fiabilité estimée 34%, classe énergétique 20%, durée de vie 20%, rapport valeur/prix 16% et respect du budget 10%.
+              Cette note n’est pas une vérité absolue. Elle sert juste à trier plus vite les modèles top selon ce qui compte pour toi : éviter les pannes, ne pas payer trop cher et ne pas consommer inutilement.
             </p>
             <div className="mt-4 grid gap-2">
               {[
-                ['Fiabilité', '34%', 'score issu de retours publics modélisés et disponibilité probable des pièces'],
+                ['Fiabilité', '34%', 'note issue de retours publics modélisés et disponibilité probable des pièces'],
                 ['Energie', '20%', 'A vaut plus que B, puis C, D...'],
                 ['Longévité', '20%', 'durée de vie estimée en années'],
                 ['Valeur/prix', '16%', 'pénalise les prix élevés à prestation proche'],
@@ -486,6 +599,9 @@ function App() {
 
           <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-zinc-900">
             <div className="mb-4 flex items-center gap-2"><Search size={21} /><h2 className="text-2xl font-semibold">Sources et où acheter</h2></div>
+            <div className="mb-4 rounded-lg bg-amber-100 p-3 text-sm leading-6 text-amber-950 dark:bg-amber-500/15 dark:text-amber-100">
+              Attention aux vendeurs partenaires : sur certaines pages, le produit n’est pas vendu directement par Darty, Boulanger ou BUT. Vérifie le vendeur, les frais de livraison, l’installation et le retour avant de payer.
+            </div>
             <div className="grid gap-3 md:grid-cols-2">
               {purchaseSources.map((source) => (
                 <a key={source.url} className="rounded-lg border border-zinc-200 p-3 transition hover:border-emerald-500 dark:border-white/10" href={source.url} target="_blank" rel="noreferrer">
@@ -498,6 +614,33 @@ function App() {
             <p className="mt-4 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
               Les prix et stocks changent souvent : ouvrir chaque source avant achat, vérifier retrait au Havre/Montivilliers/Gonfreville-l’Orcher, livraison, reprise de l’ancien appareil et extension de garantie.
             </p>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 py-6">
+          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-zinc-900 sm:p-5">
+            <h2 className="text-2xl font-semibold">Checklist avant d’acheter</h2>
+            <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-300">
+              À faire juste avant de commander ou de te déplacer. C’est la partie la plus concrète.
+            </p>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                'Mesurer la largeur disponible : un lave-linge top fait souvent environ 40 cm.',
+                'Vérifier que le couvercle peut s’ouvrir sans étagère au-dessus.',
+                'Confirmer le stock avant d’aller en magasin au Havre, Montivilliers ou Gonfreville.',
+                'Vérifier si la livraison monte à l’étage ou seulement au pied de l’immeuble.',
+                'Demander si l’installation et la reprise de l’ancienne machine sont incluses.',
+                'Regarder qui vend vraiment : enseigne directe ou vendeur partenaire.',
+                'Vérifier la garantie légale, l’extension et le coût réel de l’extension.',
+                'Lire quelques avis récents sur le modèle exact, pas seulement sur la marque.',
+                'Ne pas choisir uniquement le prix le plus bas si la fiabilité est faible.'
+              ].map((item) => (
+                <div key={item} className="flex gap-2 rounded-lg bg-zinc-100 p-3 text-sm leading-5 dark:bg-white/10">
+                  <Check className="mt-0.5 shrink-0 text-emerald-600" size={16} />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
